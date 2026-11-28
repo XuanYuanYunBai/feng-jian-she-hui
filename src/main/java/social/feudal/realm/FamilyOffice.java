@@ -18,6 +18,7 @@ final class FamilyOffice implements Listener {
     final RealmService realm;
     final FamilyRegister book;
     final FamilyLife life;
+    final EntryRegister entry;
     final FamilyLivelihood livelihood;
     final FamilyCash cash;
     final FamilyJourney journey;
@@ -26,20 +27,18 @@ final class FamilyOffice implements Listener {
     FamilyOffice(RealmService realm)throws SQLException{
         this.realm=realm;s=realm.store;book=new FamilyRegister(s);life=new FamilyLife(book);livelihood=new FamilyLivelihood(realm,book);cash=new FamilyCash(realm,book);journey=new FamilyJourney(this);
         current=new NamespacedKey(realm.plugin,"representative");
+        entry=new EntryRegister(this);
         Bukkit.getPluginManager().registerEvents(this,realm.plugin);
         Bukkit.getScheduler().runTaskTimer(realm.plugin,this::famineDeaths,200,200);
     }
     private String account(Player p){return p.getUniqueId().toString();}
-    private void attach(Player p,int id){
+    void attach(Player p,int id){
         if(id==0)p.getPersistentDataContainer().remove(current);
         else p.getPersistentDataContainer().set(current,PersistentDataType.INTEGER,id);
         p.saveData();
     }
     private int enroll(Player p)throws SQLException{
-        String actor=account(p);int f=book.family(actor);
-        if(f==0 && s.number("SELECT count(*) FROM family WHERE account=?",actor)==0)
-            f=book.found(actor,p.getName()+"家",p.getName(),"麦穗");
-        return f;
+        return book.family(account(p));
     }
     @EventHandler public void join(PlayerJoinEvent event){
         Player p=event.getPlayer();if(!realm.world.equals(p.getWorld()))return;
@@ -48,6 +47,7 @@ final class FamilyOffice implements Listener {
             int f=enroll(p);int rep=f==0?0:book.rep(f);
             if(!p.isDead())attach(p,rep);
             if(f!=0 && rep==0)later(p);
+            else if(f!=0 && book.named(f))realm.rites.notifyDue(p);
         }catch(SQLException ex){failure(ex);}
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void death(PlayerDeathEvent event){
@@ -72,7 +72,7 @@ final class FamilyOffice implements Listener {
     private void later(Player p){
         Bukkit.getScheduler().runTaskLater(realm.plugin,()->{
             if(!p.isOnline() || p.isDead() || !p.getWorld().equals(realm.world))return;
-            try{int f=book.family(account(p));if(f==0 || book.rep(f)==0)run(p,new String[]{"family"});}
+            try{int f=book.family(account(p));if(!entry.waiting(p) && (f==0 || book.rep(f)==0))run(p,new String[]{"family"});}
             catch(SQLException ex){failure(ex);}
         },15);
     }
@@ -102,7 +102,7 @@ final class FamilyOffice implements Listener {
         int rep=book.rep(house);
         if(rep==0){require(Set.of("help","start","atlas","here","depots","travel","prices","buildings").contains(action),"请先在 /realm family 接续本家");return;}
         if(book.person(rep).age(book.season())>=18)return;
-        boolean restricted=Set.of("grant","extend","estate","patent","cede","cancelcede","charter","sign","orgsign","ratify","vacate","appoint","yield","resist","relinquish","confirm","treaty","offer","enact","permit","peer","capital","rate","tollgrant","minegrant","remit","cosign","territory","firstdeed","tollform","register","found","frontier","withdraw","propose","pledge","stand","vote","notice","muster","peace","seatvault").contains(action);
+        boolean restricted=Set.of("fiefreturn","fiefrefuse","grant","extend","estate","patent","cede","cancelcede","charter","sign","orgsign","ratify","vacate","appoint","yield","resist","relinquish","confirm","treaty","offer","enact","permit","peer","capital","rate","tollgrant","minegrant","remit","cosign","territory","firstdeed","tollform","register","found","frontier","withdraw","propose","pledge","stand","vote","notice","muster","peace","seatvault").contains(action);
         require(!restricted || (action.equals("territory") && args.length==2),"幼主摄政期间保留原约，重大权利变更须候成年");
     }
     private void adults(int who)throws SQLException{require(book.person(who).age(book.season())>=18,"幼主摄政期间只能办理家务、学习和既定供养");}
@@ -114,7 +114,7 @@ final class FamilyOffice implements Listener {
         int f=enroll(p);var buttons=new ArrayList<ActionButton>();var body=new ArrayList<DialogBody>();
         if(f==0){
             if(op.equals("另立")){
-                size(a,5);f=book.found(actor,a[2],a[3],a[4]);attach(p,book.rep(f));op="本家";
+                size(a,5);f=book.chooseName(actor,a[2],a[3],a[4]);attach(p,book.rep(f));op="本家";
             }else{
                 body.add(text("旧家已无合资格男嗣。新家取得新的家籍，原来的产业、债务及货物保留原账。"));
                 if(op.equals("新家表")){identityForm(p,"另立");return;}
@@ -124,7 +124,7 @@ final class FamilyOffice implements Listener {
         int rep=book.rep(f);
         if(rep==0){
             if(op.equals("接续")){
-                size(a,3);book.assume(f,number(a,2));rep=book.rep(f);attach(p,rep);realm.changed();op="本家";
+                size(a,3);book.assume(f,number(a,2));rep=book.rep(f);attach(p,rep);realm.changed();if(!book.named(f)){entry.enter(p);return;}op="本家";
             }else{
                 body.add(text(Objects.toString(lastReceipt(f),"本家代表已退居，请依次序选择接续人。")));int preferred=s.number("SELECT preferred FROM family WHERE id=?",f);
                 for(int id:book.choices(f))buttons.add(command((id==preferred?"首选 · ":"接续 · ")+book.person(id).name(),"realm family 接续 "+id));
@@ -135,8 +135,7 @@ final class FamilyOffice implements Listener {
         book.syncAssets(actor,rep);
         switch(op){
             case "题名表" -> {identityForm(p,"题名");return;}
-            case "题名" -> {size(a,5);String name=FamilyRegister.label(a[2]),person=FamilyRegister.label(a[3]),emblem=FamilyRegister.label(a[4]);
-                final int who=rep,house=f;s.atomic(()->{s.update("UPDATE family SET name=?,emblem=? WHERE id=?",name,emblem,house);s.update("UPDATE kin SET name=? WHERE id=?",person,who);return null;});realm.changed();}
+            case "题名" -> {size(a,5);book.chooseName(actor,a[2],a[3],a[4]);realm.changed();}
             case "首选" -> {size(a,3);book.prefer(f,number(a,2));op="继承";}
             case "领法" -> {require(a.length==4 || a.length==5,"请填写头衔、资格及次序");adults(rep);var title=s.title(a[2]);require((p.getLocation().getBlockX()>>4)==title.x() && (p.getLocation().getBlockZ()>>4)==title.z(),"须在本领治所办理");
                 book.lineage.setLaw(a[2],actor,a[3],a.length==5?a[4]:"沿用家法");op="继承";}
@@ -268,7 +267,7 @@ final class FamilyOffice implements Listener {
     }
     private void identityForm(Player p,String op){
         DiplomacyDesk.form(p,"登记家名与代表","每个账号经营一家；家徽填写图案名称。","realm family "+op,
-                List.of(field("家名",p.getName()+"家"),field("代表姓名",p.getName()),field("家徽","麦穗")));
+                List.of(field("宗族姓氏",""),field("名字",""),field("家徽","麦穗")));
     }
     private DiplomacyDesk.Field field(String name,String initial){return new DiplomacyDesk.Field("f"+Integer.toUnsignedString(name.hashCode()),name,initial,24);}
     private void form(Player p,String op,int rep){

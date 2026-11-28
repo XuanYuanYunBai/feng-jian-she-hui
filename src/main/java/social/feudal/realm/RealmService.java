@@ -45,6 +45,7 @@ public final class RealmService implements CommandExecutor,AutoCloseable {
     final MarketOffice markets;
     final Council council;
     final FealtyCourt fealty;
+    final SwordCourt rites;
     final CharterOffice charters;
     final DepotMarkers markers;
     final WarehouseFixtures fixtures;
@@ -73,7 +74,7 @@ public final class RealmService implements CommandExecutor,AutoCloseable {
         firstHolding=new FirstHolding(this);steward=new StewardDesk(this);villages=new FoundingVillages(this);refuge=new RefugeOffice(this);
         travel=new social.feudal.transport.PlayerTravel(plugin,world,roads);
         families=new FamilyOffice(this);council.succession.families=families.book;
-        fealty=new FealtyCourt(this);
+        fealty=new FealtyCourt(this);rites=new SwordCourt(this);
         if(store.ready()) restoreMap();
         if(Bukkit.getPluginManager().getPlugin("BlueMap")!=null)
             Bukkit.getScheduler().runTaskTimer(plugin,new BlueAtlas(this),40,100);
@@ -111,6 +112,13 @@ public final class RealmService implements CommandExecutor,AutoCloseable {
     }
     String display(String actor){
         if(actor==null)return "待任";
+        if(families!=null)try{
+            String name=store.value("""
+                SELECT f.name||'·'||k.name FROM family f JOIN clan_name c ON c.family=f.id
+                JOIN kin k ON ((f.account=? AND f.ended IS NULL AND k.id=f.rep) OR (k.family=f.id AND '族人·'||k.id=?))
+                LIMIT 1""",actor,actor);
+            if(name!=null)return name;
+        }catch(SQLException e){plugin.getLogger().warning(e.toString());}
         if(actor.startsWith("族人·") && families!=null)try{return families.book.nameOf(actor);}catch(SQLException | IllegalArgumentException ignored){return actor;}
         try {
             var p=Bukkit.getOfflinePlayer(UUID.fromString(actor));
@@ -120,6 +128,7 @@ public final class RealmService implements CommandExecutor,AutoCloseable {
     void inWorld(Player p){RealmStore.require(p.getWorld().equals(world),"请前往登记的主世界");}
     @Override public boolean onCommand(CommandSender s,Command command,String label,String[] a){
         try {
+            if(s instanceof Player entrant && families.entry.waiting(entrant)){families.entry.form(entrant,"","","");return true;}
             String action=a.length==0?"help":a[0].toLowerCase(Locale.ROOT);
             if(a.length==0 && s instanceof Player p) action=store.ready()?"journal":"start";
             if(a.length>0)a[0]=action;
@@ -150,6 +159,10 @@ public final class RealmService implements CommandExecutor,AutoCloseable {
             }
             RealmStore.require(store.ready(),"帝国尚未建立，管理员使用 /realm init 在线君主名");
             switch(action){
+                case "fief","fiefreturn","fiefrefuse" -> {
+                    usage(a.length==2,"fief 头衔");var p=player(s);inWorld(p);
+                    if(action.equals("fief"))rites.details(p,a[1]);else rites.answer(p,a[1],action.equals("fiefreturn"));
+                }
                 case "fealty","swear" -> fealty.open(player(s),a);
                 case "serviceaudit" -> {usage(a.length==2 || a.length==3,"serviceaudit 庄园 [页]");manors.serviceAudit(player(s),a[1],a.length==3?Integer.parseInt(a[2]):1);}
                 case "family" -> families.run(player(s),a);

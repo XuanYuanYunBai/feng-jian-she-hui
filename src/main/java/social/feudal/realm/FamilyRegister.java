@@ -25,6 +25,7 @@ final class FamilyRegister {
             CREATE TABLE IF NOT EXISTS kin(id INTEGER PRIMARY KEY,family INTEGER NOT NULL REFERENCES family(id),name TEXT NOT NULL,
             birth INTEGER NOT NULL,home TEXT REFERENCES manor(id),branch INTEGER NOT NULL DEFAULT 0,
             parent INTEGER REFERENCES kin(id),other INTEGER REFERENCES kin(id),sibling INTEGER REFERENCES kin(id),death INTEGER)""");
+        FiefTerms.lifeTrigger(s);
         s.update("CREATE INDEX IF NOT EXISTS kin_house ON kin(family,death)");
         s.update("CREATE TABLE IF NOT EXISTS life_receipt(person INTEGER PRIMARY KEY REFERENCES kin(id),season INTEGER,summary TEXT NOT NULL)");
         s.update("CREATE TABLE IF NOT EXISTS family_asset(kind TEXT,asset TEXT,person INTEGER REFERENCES kin(id),PRIMARY KEY(kind,asset))");
@@ -38,6 +39,8 @@ final class FamilyRegister {
         s.update("CREATE TABLE IF NOT EXISTS family_famine(person INTEGER PRIMARY KEY REFERENCES kin(id),season INTEGER)");
         s.update("CREATE TABLE IF NOT EXISTS family_payment(bill TEXT PRIMARY KEY,marriage INTEGER REFERENCES family_match(id),manor TEXT,amount INTEGER)");
         s.update("CREATE TABLE IF NOT EXISTS family_duty(person INTEGER PRIMARY KEY REFERENCES kin(id),kind TEXT NOT NULL,manor TEXT REFERENCES manor(id),start INTEGER,baseline INTEGER,qualified INTEGER DEFAULT 0)");
+        s.update("CREATE TABLE IF NOT EXISTS clan_name(family INTEGER PRIMARY KEY REFERENCES family(id),key TEXT NOT NULL UNIQUE)");
+        s.update("CREATE TABLE IF NOT EXISTS player_given(person INTEGER PRIMARY KEY REFERENCES kin(id),key TEXT NOT NULL UNIQUE)");
         holdings=new FamilyHoldings(this);
         s.update("CREATE TABLE IF NOT EXISTS family_mandate(title TEXT REFERENCES title(id),issuer INTEGER REFERENCES kin(id),delegate INTEGER REFERENCES kin(id),task TEXT,until INTEGER,PRIMARY KEY(title,task))");
         s.update("CREATE TABLE IF NOT EXISTS family_steward(person INTEGER PRIMARY KEY REFERENCES kin(id),manor TEXT REFERENCES manor(id),kind TEXT,issuer TEXT,UNIQUE(manor,kind))");
@@ -84,6 +87,36 @@ final class FamilyRegister {
     int addPerson(int f,String name,int birth,String home,Integer parent,Integer other,Integer sibling,String sex)throws SQLException{
         s.update("INSERT INTO kin(family,name,birth,home,parent,other,sibling,sex) VALUES(?,?,?,?,?,?,?,?)",f,label(name),birth,home,parent,other,sibling,sex);
         return s.number("SELECT last_insert_rowid()");
+    }
+    private static String identityLabel(String value){
+        return label(java.text.Normalizer.normalize(value.strip(),java.text.Normalizer.Form.NFKC));
+    }
+    boolean named(int f)throws SQLException{return s.number("SELECT count(*) FROM clan_name WHERE family=?",f)>0;}
+    int chooseName(String account,String surname,String given,String emblem)throws SQLException{
+        String clan=identityLabel(surname),first=identityLabel(given);
+        String clanKey=clan.toLowerCase(Locale.ROOT),givenKey=first.toLowerCase(Locale.ROOT);
+        return s.atomic(()->{
+            int f=family(account),person=rep(f);
+            require(s.number("SELECT count(*) FROM clan_name WHERE key=? AND family<>?",clanKey,f)==0,"该宗族姓氏已登记，请另选姓氏");
+            require(s.number("SELECT count(*) FROM player_given WHERE key=? AND person<>?",givenKey,person)==0,"该名字已登记，请另选名字");
+            try(var q=s.sql("""
+                    SELECT f.account,f.name,k.name FROM family f LEFT JOIN kin k ON k.id=f.rep
+                    WHERE f.ended IS NULL AND f.id<>?""",f);var row=q.executeQuery()){
+                while(row.next()){
+                    if(!Succession.isPlayer(row.getString(1)))continue;
+                    require(!identityLabel(row.getString(2)).equalsIgnoreCase(clan),"该宗族姓氏已登记，请另选姓氏");
+                    String representative=row.getString(3);
+                    require(representative==null || !identityLabel(representative).equalsIgnoreCase(first),"该名字已登记，请另选名字");
+                }
+            }
+            if(f==0){f=found(account,clan,first,emblem);person=rep(f);}
+            require(person>0,"须先选择本家接续人");
+            s.update("INSERT INTO clan_name VALUES(?,?) ON CONFLICT(family) DO UPDATE SET key=excluded.key",f,clanKey);
+            s.update("INSERT INTO player_given VALUES(?,?) ON CONFLICT(person) DO UPDATE SET key=excluded.key",person,givenKey);
+            s.update("UPDATE family SET name=?,emblem=? WHERE id=?",clan,label(emblem),f);
+            s.update("UPDATE kin SET name=? WHERE id=?",first,person);
+            return f;
+        });
     }
     int found(String actor,String familyName,String founder,String emblem)throws SQLException{
         return s.atomic(()->{
@@ -207,9 +240,16 @@ final class FamilyRegister {
         for(var t:s.titles()){
             if(!actor.equals(t.lawful()) && !actor.equals(t.seal()))continue;
             String dest=Succession.VACANT,basis="等待重新任命";
-            if(t.id().equals("crown"))basis="选侯另议帝位";
+            String term=s.value("SELECT state FROM fief_term WHERE title=?",t.id());
+            if("已还".equals(term))continue;
+            if(FiefTerms.due(term)){
+                if(!actor.equals(t.seal()))continue;
+                var candidates=lineage.titleHeirs(id,t.id());
+                if(!candidates.isEmpty())dest=personal(candidates.getFirst());
+                basis="到期采邑 · 暂管待交还的领印";
+            }else if(t.id().equals("crown"))basis="选侯另议帝位";
             else if(!actor.equals(t.lawful())){dest=t.lawful();basis="归还法定持有人";}
-            else if(t.charter().equals("流官") || (!t.charter().equals("收益封契") && (t.rank().equals("修院") || t.rank().equals("主教"))))basis="官印、公库交新任";
+            else if(t.charter().equals("流官") || (term==null && !t.charter().equals("收益封契") && (t.rank().equals("修院") || t.rank().equals("主教"))))basis="官印、公库交新任";
             else if(t.charter().equals("收益封契") || s.number("SELECT hereditary FROM office WHERE id=?",t.id())==1 || t.parent()==null){
                 String order=lineage.order(t.id(),id);
                 var eligible=lineage.titleHeirs(id,t.id());

@@ -23,6 +23,15 @@ final class Council {
             return;
         }
         var p=player(s);realm.inWorld(p);String actor=p.getUniqueId().toString();
+        String term=realm.store.value("SELECT state FROM fief_term WHERE title=?",id);
+        if(FiefTerms.due(term) && (a[0].equals("yield") || a[0].equals("resist"))){
+            realm.rites.answer(p,id,a[0].equals("yield"));return;
+        }
+        if(term!=null && !term.equals("独立解约")){
+            var t=realm.store.title(id);
+            boolean fillVacancy=a[0].equals("appoint") && t.seal().equals(Succession.VACANT) && t.lawful().equals(Succession.VACANT);
+            RealmStore.require(fillVacancy || !java.util.Set.of("appoint","confirm","relinquish","vacate","yield","resist").contains(a[0]),"持剑封契请依契期和家族继承法办理");
+        }
         switch(a[0]){
             case "heir","appoint" -> {
                 usage(a.length==3,a[0]+" 头衔ID 继任人");String next;

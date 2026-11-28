@@ -118,9 +118,11 @@ final class Succession {
     void appoint(String id,String actor,String next)throws SQLException{
         s.atomic(()->{
             var t=superior(id,actor);
-            require(s.number("SELECT hereditary FROM office WHERE id=?",id)==0 || next.equals(t.seal()),"既有世袭封契须履行");
+            boolean vacantFief=t.seal().equals(VACANT) && t.lawful().equals(VACANT)
+                    && s.number("SELECT count(*) FROM fief_term WHERE title=? AND state='在封'",id)>0;
+            require(s.number("SELECT hereditary FROM office WHERE id=?",id)==0 || next.equals(t.seal()) || vacantFief,"既有世袭封契须履行");
             capacity(t,next);
-            if(next.equals(t.seal()))install(id,next);
+            if(next.equals(t.seal()) || vacantFief)install(id,next);
             else s.update("UPDATE title SET lawful=? WHERE id=?",next,id);
             record(id,"颁发任命书");return null;
         });
@@ -166,6 +168,7 @@ final class Succession {
                 require(t.rank().equals(crown?"公爵":"国王") && empire.rank().equals("皇帝"),"缔约地位已改变");
                 if(crown)s.update("UPDATE title SET rank='国王' WHERE id=?",id);
                 else {
+                    s.update("UPDATE fief_term SET state='独立解约' WHERE title=? AND state='在封'",id);
                     s.update("UPDATE title SET parent=NULL WHERE id=?",id);
                     if(s.politics.member(Politics.EMPIRE,id))s.politics.removeMember(Politics.EMPIRE,id);
                 }

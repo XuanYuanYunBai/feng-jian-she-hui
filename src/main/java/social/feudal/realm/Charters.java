@@ -20,6 +20,8 @@ final class Charters {
     Charters(RealmStore s){this.s=s;}
     RealmStore.Title acts(String id,String actor)throws SQLException{
         var t=s.title(id);
+        String state=s.value("SELECT state FROM fief_term WHERE title=?",id);
+        require(state==null || state.equals("在封") || state.equals("独立解约"),"该采邑已届期或归档，不能再处分");
         require(t.seal().equals(actor),"须由该领实际持印人决定");
         require(t.lawful().equals(actor),"任命与官印有争议，暂不能行使授地权");
         return t;

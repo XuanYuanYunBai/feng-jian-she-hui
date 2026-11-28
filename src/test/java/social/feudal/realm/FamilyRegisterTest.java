@@ -18,6 +18,77 @@ class FamilyRegisterTest {
         s.update("INSERT INTO manor(id,name,owner,x,y,z,west,north,east,south,residents,housing) VALUES('oak','橡庄',?,0,70,0,-8,-8,8,8,100,600),('ash','梣庄',?,80,70,0,70,-8,88,8,100,600)",A,B);
         return s;
     }
+    @Test void playerNamesAreChosenSeparatelyAndReservedAtomically()throws Exception{
+        try(var s=init()){
+            var book=new FamilyRegister(s);
+            int f=book.chooseName(A,"Ｒose","亨利","麦穗");
+            int rep=book.rep(f);
+            assertThrows(IllegalArgumentException.class,()->book.chooseName(B,"rose","阿兰","桥"));
+            assertThrows(IllegalArgumentException.class,()->book.chooseName(B,"青岸","亨利","桥"));
+            assertThrows(IllegalArgumentException.class,()->book.chooseName(B,"","于格","桥"));
+            assertEquals(0,book.family(B));
+            int old=book.found(B,"旧家","曾用名","桥");
+            assertEquals(old,book.chooseName(B,"青岸","于格","桥"));
+            assertThrows(IllegalArgumentException.class,()->book.chooseName(A,"青岸","另名","船"));
+            assertEquals(rep,book.rep(f));assertEquals("亨利",book.person(rep).name());
+            assertEquals("Rose",s.value("SELECT name FROM family WHERE id=?",f));
+        }
+        try(var s=new RealmStore(dir.resolve("realm.sqlite"))){
+            var book=new FamilyRegister(s);assertTrue(book.named(book.family(A)));
+            assertThrows(IllegalArgumentException.class,()->book.chooseName(B,"西岸","亨利","桥"));
+        }
+    }
+    @Test void returnOnlyOnDeliveryAndOnlyExpressRefusalIsRebellion()throws Exception{
+        try(var s=init()){
+            var book=new FamilyRegister(s);
+            int lord=book.chooseName(A,"西岸","领主","船"), vassal=book.chooseName(B,"东岸","封臣","树");
+            int person=book.rep(vassal);
+            s.titleRow("west","西领","公爵",null,"建领公议",A,10,10);
+            s.titleRow("east","东领","伯爵","west","封契",B,15,15);
+            s.update("INSERT INTO land VALUES(15,15,'east')");
+            FiefTerms.issue(s,"east",person,FiefTerms.Sword.IRON_SWORD,1);
+            s.update("INSERT OR REPLACE INTO setting VALUES('season',40)");
+            assertEquals("在封",s.value("SELECT state FROM fief_term WHERE title='east'"));
+            s.update("UPDATE setting SET v='41' WHERE k='season'");
+            assertEquals(A,s.title("east").lawful());assertEquals(B,s.title("east").seal());
+            assertEquals("east",s.owner(15,15));assertEquals("应还",s.value("SELECT state FROM fief_term WHERE title='east'"));
+            assertThrows(IllegalArgumentException.class,()->FiefTerms.answer(s,"east",A,true));
+            FiefTerms.answer(s,"east",B,false);
+            assertEquals("叛乱",s.value("SELECT state FROM fief_term WHERE title='east'"));
+            assertThrows(IllegalArgumentException.class,()->FiefTerms.answer(s,"east",B,false));
+            int son=book.addPerson(lord,"继任人",-80,"oak",book.rep(lord),null,null,"男");
+            book.die(A,book.rep(lord));book.assume(lord,son);
+            assertEquals(A,s.title("east").lawful());assertEquals(B,s.title("east").seal());
+        }
+        try(var s=new RealmStore(dir.resolve("realm.sqlite"))){
+            FiefTerms.answer(s,"east",B,true);
+            assertEquals("west",s.owner(15,15));
+            assertEquals(A,s.title("east").seal());
+            assertThrows(IllegalArgumentException.class,()->FiefTerms.answer(s,"east",B,true));
+        }
+    }
+    @Test void diamondExpiresOnRecipientDeathAndPermanentFiefPassesToHeir()throws Exception{
+        try(var s=init()){
+            var book=new FamilyRegister(s);book.chooseName(A,"西岸","领主","船");
+            int f=book.chooseName(B,"东岸","封臣","树"),person=book.rep(f);
+            int heir=book.addPerson(f,"嗣子",-80,"ash",person,null,null,"男");
+            s.titleRow("west","西领","公爵",null,"建领公议",A,10,10);
+            for(var sword:FiefTerms.Sword.values()){
+                String id=sword.name().toLowerCase(java.util.Locale.ROOT);
+                s.titleRow(id,"试验领","伯爵","west","封契",B,15,15);
+                s.update("INSERT INTO office(id,start) VALUES(?,1)",id);
+                FiefTerms.issue(s,id,person,sword,1);
+            }
+            assertEquals(81,s.number("SELECT until FROM fief_term WHERE sword='GOLDEN_SWORD'"));
+            book.die(B,person);book.assume(f,heir);
+            assertEquals("应还",s.value("SELECT state FROM fief_term WHERE title='diamond_sword'"));
+            assertEquals(A,s.title("diamond_sword").lawful());assertEquals(B,s.title("diamond_sword").seal());
+            assertEquals(B,s.title("netherite_sword").lawful());assertEquals(B,s.title("netherite_sword").seal());
+            s.update("INSERT OR REPLACE INTO setting VALUES('season',1000)");
+            assertEquals("在封",s.value("SELECT state FROM fief_term WHERE title='netherite_sword'"));
+            assertEquals("应还",s.value("SELECT state FROM fief_term WHERE title='golden_sword'"));
+        }
+    }
     @Test void retiringLordEndsEveryPersonalOathAndLeavesUnrelatedFiefsAlone()throws Exception{
         try(var s=init()){
             var book=new FamilyRegister(s);

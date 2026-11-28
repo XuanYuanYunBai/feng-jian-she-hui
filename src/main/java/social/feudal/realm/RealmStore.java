@@ -18,6 +18,7 @@ public final class RealmStore implements AutoCloseable {
         db = DriverManager.getConnection("jdbc:sqlite:" + path);
         try {
             update("PRAGMA foreign_keys=ON");
+            update("PRAGMA recursive_triggers=ON");
             update("CREATE TABLE IF NOT EXISTS setting(k TEXT PRIMARY KEY,v TEXT NOT NULL)");
             update("""
                 CREATE TABLE IF NOT EXISTS title(id TEXT PRIMARY KEY,name TEXT NOT NULL,rank TEXT NOT NULL,
@@ -38,11 +39,13 @@ public final class RealmStore implements AutoCloseable {
                 Path backup=path.resolveSibling(path.getFileName()+".pre-0.11.0");
                 if(!Files.exists(backup))try(var statement=sql("VACUUM INTO ?",backup.toString())){statement.execute();}
             }
+            FiefTerms.schema(this);
             politics=new Politics(this);
         } catch (SQLException | RuntimeException ex) { db.close(); throw ex; }
     }
     interface Write<T> { T run() throws SQLException; }
     <T> T atomic(Write<T> work) throws SQLException {
+        if(!db.getAutoCommit())return work.run();
         db.setAutoCommit(false);
         try {
             T result = work.run();

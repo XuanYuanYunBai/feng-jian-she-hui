@@ -119,6 +119,7 @@ final class ManorOffice implements Listener {
                 }
                 return null;
             });
+            if(newSeason)for(var player:Bukkit.getOnlinePlayers())realm.rites.notifyDue(player);
             drain();
         }catch(SQLException ex){realm.plugin.getLogger().log(Level.WARNING,"庄园季账失败",ex);}
     }
