@@ -115,7 +115,7 @@ final class RefugeOffice {
         if(!realm.crews.registered(home,crew)){
             if(step!=0){status(id,"等候原居民队伍");return;}
             realm.crews.staff(home,crew,"迁居居民 "+people+" 人",start.feet(w));
-            w.save(true);
+            
         }
         int nextIndex=Math.min(step+1,path.size()-1);
         Point next=path.get(nextIndex);

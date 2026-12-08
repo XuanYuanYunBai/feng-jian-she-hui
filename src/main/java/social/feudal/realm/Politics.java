@@ -60,6 +60,9 @@ final class Politics {
     }
     void firstReign()throws SQLException{
         s.update("INSERT OR IGNORE INTO setting VALUES('first_player_emperor','1')");
+        if (s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='market_bootstrap_quote'") != null) {
+            s.update("DELETE FROM market_bootstrap_quote");
+        }
     }
     boolean choiceOpen()throws SQLException{return s.number("SELECT v FROM setting WHERE k='first_player_emperor'")==1;}
     String nation(String title)throws SQLException{return s.value("SELECT nation FROM affiliation WHERE title=?",title);}
@@ -246,6 +249,9 @@ final class Politics {
                     s.update("UPDATE title SET lawful=?,seal=? WHERE id='crown'",elected.lawful(),elected.seal());
                     s.update("UPDATE office SET heir=NULL,hereditary=0,petition=0,start=? WHERE id='crown'",period());
                     firstReign();
+                    if(s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='wahlkapitulation'")!=null){
+                        new ImperialEcologies(s,null).activateWahlkapitulationOnElection(sub,elected.lawful());
+                    }
                 }
                 closeMotion(motion,org,"通过");
             }else if(total-no<needed)closeMotion(motion,org,"否决");

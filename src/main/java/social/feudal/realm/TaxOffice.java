@@ -91,7 +91,7 @@ final class TaxOffice {
         var key=receipt("legacy/"+t.id());
         int left=data.getOrDefault(key,PersistentDataType.INTEGER,old);
         int amount=Math.min(left,room(inv));
-        if(amount>0){add(inv,amount);left-=amount;data.set(key,PersistentDataType.INTEGER,left);realm.world.save(true);}
+        if(amount>0){add(inv,amount);left-=amount;data.set(key,PersistentDataType.INTEGER,left);}
         if(left!=old)realm.store.update("UPDATE treasury SET grain=? WHERE title=?",left,t.id());
     }
     void stage(RealmStore.Depot d,Container bin)throws SQLException{
@@ -119,7 +119,7 @@ final class TaxOffice {
             stocked.add(id);
         }
         if(stocked.isEmpty())return;
-        realm.world.save(true);
+        
         realm.store.atomic(()->{
             for(String id:stocked)realm.store.update("UPDATE parcel SET staged=1 WHERE id=?",id);
             return null;
@@ -151,7 +151,7 @@ final class TaxOffice {
         var data=bin.getChunk().getPersistentDataContainer();var key=receipt("delivered/"+id);
         if(!id.equals(data.get(key,PersistentDataType.STRING))){
             require(room(inv)>=c.amount(),"公库仓箱已满，请腾出粮位");
-            add(inv,c.amount());data.set(key,PersistentDataType.STRING,id);realm.world.save(true);
+            add(inv,c.amount());data.set(key,PersistentDataType.STRING,id);
         }
         ledger.receive(id);data.remove(key);
     }

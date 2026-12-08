@@ -118,7 +118,7 @@ final class TaxCouriers implements Listener {
         if(carried>0){
             realm.crews.active(team,true);
             team.porter().customName(Component.text(d.name()+"脚夫 · 承运 "+carried+" 份小麦"));
-            realm.world.save(true);
+            
         }else team.porter().customName(Component.text(d.name()+" · 脚夫"));
     }
     void equip(Player p,RealmStore.Depot d,String kind)throws SQLException{

@@ -90,16 +90,29 @@ final class Succession {
                 record(id,"帝位出缺，候选人由选侯议决");return null;
             }
             String heir=s.value("SELECT heir FROM office WHERE id=?",id);
-            require(heir!=null,"请先登记暂管人或家产继承人");
-            if(families!=null){
+            boolean viaGesamthand = false;
+            if(heir == null && s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='gesamthand_pact'") != null){
+                String partnerFief = s.value("""
+                    SELECT CASE WHEN fief_a=? THEN fief_b ELSE fief_a END
+                    FROM gesamthand_pact WHERE fief_a=? OR fief_b=? LIMIT 1""", id, id, id);
+                if(partnerFief != null){
+                    String partnerSeal = s.title(partnerFief).seal();
+                    if(!VACANT.equals(partnerSeal) && !actor.equals(partnerSeal)){
+                        heir = partnerSeal;
+                        viaGesamthand = true;
+                    }
+                }
+            }
+            require(heir!=null,"请先登记暂管人、家产继承人或联手受封盟族（Gesamthand）");
+            if(families!=null && !viaGesamthand){
                 int holder=families.rep(families.family(actor));
                 int next=heir.startsWith("族人·")?Integer.parseInt(heir.substring(3)):families.rep(families.family(heir));
                 require(holder!=0 && families.lineage.titleHeirs(holder,id).contains(next),"原提名已失效，请依本领继承法重新提名");
                 heir=families.actorFor(next);
             }
             capacity(t,heir);
-            if(t.charter().equals("收益封契") || s.number("SELECT hereditary FROM office WHERE id=?",id)==1){
-                install(id,heir);record(id,"依文书继任");
+            if(viaGesamthand || t.charter().equals("收益封契") || s.number("SELECT hereditary FROM office WHERE id=?",id)==1){
+                install(id,heir);record(id,viaGesamthand?"依联手受封契（Gesamthand）由盟族入继":"依文书继任");
             }else{
                 if(t.parent()==null){install(id,heir);record(id,"君主交位");}
                 else{

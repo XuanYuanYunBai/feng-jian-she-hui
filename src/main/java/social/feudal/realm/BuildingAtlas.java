@@ -8,65 +8,64 @@ import static social.feudal.ui.Menus.*;
 import static social.feudal.realm.RealmStore.require;
 
 final class BuildingAtlas {
-    record Card(String name,String right,String description,String action,String cmd){}
-    record Branch(String name,List<Card> cards){}
-    private static Card plan(String name,String rights,String details){return new Card(name,rights,details,"","");}
-    private static final List<Branch> TREE=List.of(
-        new Branch("家宅与治理",List.of(
-            new Card("首庄小院","私庄","9×9 围院，设厅位、赈济桶和一间带门民房。首批入住 100 人。","打开安家手册","start"),
-            new Card("家族主宅","私庄","先扩院。大厅至少 35 格、净高三格；独立私室至少 9 格，设一张床和一个家用木桶。站在相应房间登记。","办理庄宅登记","estates"),
-            new Card("公共议事厅","地方公议","在 35 格大厅配置讲台、钟、档案桶、两处旁听席。可独立建厅。建领还须 200 名实住居民、住房与一季公共服务。","查阅庄园与公示","estates"))),
-        new Branch("住房与救济",List.of(
-            new Card("居民民房","私庄","床旁留通道，设门、地板、围墙和屋顶。合格居民床容纳百人，登记的家族床供玩家自住。","现场复验住房","estates"),
-            new Card("收容庄","私庄","实有空房、熟食，且两庄由登记陆路相连。庄主可签收容令。","查看庄簿","estates"),
-            new Card("公共赈济所","领地","缺粮庄按实缺开单，供粮庄从厅仓封装面包，送达原批后签收开封。","选择办赈庄园","estates"))),
-        new Branch("农业与食物",List.of(
-            new Card("手磨与烤炉","私庄","磨石立在石基上，潜行持麦右键磨粉。三份粉在邻水木案揉面三次，烤足八秒。","备粮与安家","start"),
-            new Card("水磨与烘焙房","私庄","从水磨入口沿可步行田路计程。一至三级分别为 32／48／64 格，最多 64／128／256 格田，1／2／4 个工位。","本庄水磨与田务","estates"),
-            plan("果园、奶酪房与腌制房","私庄","果树占地过季，奶酪耗奶，耐储肉鱼耗盐和容器。"))),
-        new Branch("矿冶与铁工",List.of(
-            new Card("天然工作面","当地采掘","勘样只显示眼前矿面。用合适的镐可取得一份粗矿；矿位永久耗竭。一把无附魔的新铁镐可作业 25 次，普通铁砧用实铁修理，经验修补不恢复生产工具。","查验眼前矿面","sample"),
-            new Card("大型矿场","领地","持印人在辖内天然矿区设坑口。木桶旁设两格高木支柱和工作台，留装卸路。在坑口存铁镐，再选矿面派班。","登记眼前坑口","pitform"),
-            new Card("乡村铁匠铺","私庄","铁匠从料桶领铁、用炭锻造三次，桥路铁件回到仓内供运送修路。","查看庄内铁匠铺","estates"),
-            plan("冶炼场、铸币所","私庄／领地","乡村铁工可接民用订单；规模化冶炼由领地批准，铸币另需特许，成品耗实料。"))),
-        new Branch("林木与营造",List.of(plan("林场 → 木作场","私庄","林木轮伐复种，梁板供车船和工棚。"),plan("采石场 → 砖瓦窑 → 工程工棚","领地","登记工程占地，工棚签收实际送达的砖石和梁材。"))),
-        new Branch("牲畜与纺织",List.of(plan("牲棚 → 马厩、驮畜栏","私庄","以现实存栏和越冬饲料安排繁育，驮畜须实际交付。"),plan("织坊、绳坊与鞍具坊","私庄","羊毛、亚麻和皮革分别制成衣料、帆索与鞍具。"))),
-        new Branch("交通与贸易",List.of(
-            new Card("道路、桥亭与渡口","依通行权","土、碎石、圆石、木与砖石路各有运力步速。半砖与楼梯可修坡道。货队沿实路逐格通行，桥亭可按税权收费。","查看当前路况","travel"),
-            new Card("商栈与市集","依柜台权限","货主备货，买主备款。实物当面交割或凭货单沿路运送。","查看各地报价","prices"),
-            new Card("公共养路","地方持印人与领内商户","持印人勘查登记路面的缺口。商户可出资购铁件，或由领地自备材料。完工后到现场验通。","打开养路簿","works"))),
-        new Branch("教会与照料",List.of(plan("礼拜堂 → 修院","教产及领地","院产与地方公库分开登记，修院可承接供给合同。"),plan("施舍院、医舍与抄写室","教产","以实粮、药材、蜡与纸张安排接济和文书。"))),
-        new Branch("守备与军需",List.of(plan("值守屋 → 军营、军械库","私庄值守／领地军营","守室可自建。征召须占用当地人口，领取装备和军粮要入账。"),plan("军用器械工坊","领地","木作和铁工按订单交料，成品由队伍沿可行道路运输。"))));
-    static void open(RealmService realm,Player p,String[] a)throws SQLException{
-        RealmService.usage(a.length<=3,"buildings [分支] [建筑]");
-        var body=new ArrayList<io.papermc.paper.registry.data.dialog.body.DialogBody>();
-        var buttons=new ArrayList<ActionButton>();String title="建筑图谱";
-        if(a.length==1){
-            body.add(text("从私庄的房屋与生计开始。点分支查看建筑、权属、材料和现场操作。"));
-            for(int i=0;i<TREE.size();i++)buttons.add(command(TREE.get(i).name(),"realm buildings "+(i+1)));
-        }else{
-            int index=Integer.parseInt(a[1])-1;require(index>=0 && index<TREE.size(),"未知建筑分支");
-            var branch=TREE.get(index);title=branch.name();
-            if(a.length==2){
-                for(int i=0;i<branch.cards.size();i++){
-                    var c=branch.cards.get(i);
-                    buttons.add(command(c.name(),"realm buildings "+a[1]+" "+(i+1)));
+    record Card(String name, String right, String description, String action, String cmd) {}
+    record Branch(String name, List<Card> cards) {}
+
+    private static final List<Branch> TREE = List.of(
+        new Branch("柔性多方块工坊与 12 类制成品", List.of(
+            new Card("六大柔性特征识别专精工坊", "7×7×5 自由空间营造", "告别死板朝向与固定偏移！以原料木桶为中心，在 7×7×5 空间任意方位布置功能设施即可核验登记：【战马马厩】、【精炼钢坊】、【织造染坊】、【车作攻城场】、【修院药庐】与【灰浆石作窑】。潜行空手右键料桶即批量投产，精炼钢坊铁砧更可半耗铁修缮器物替代经验修补。", "柔性多方块工坊营造", "workshop"),
+            new Card("12 类双用途差异化二级制成品", "内政升级 × 军工维持", "每件制成品均跨产区取材并兼具双重刚需：精锻钢锭（重型铁铧犁深耕+25%地力 / 重步工兵维持与抢修城门）、精纺呢绒（议事厅锦帷+12市民满意度 / 士卒絮甲护盾与车营大帐）、披甲鞍辔（快马驿运 / 跨产区维持重骑）、铁箍辎重车架（抢修断路 / 装甲战地车营）、修院草药膏（庄园防疫增丁 / 战地急救+22HP）等。", "12类制成品图鉴", "trade catalog"),
+            new Card("纯玩家实盘浮动市场与禁运", "零系统商店防崩坏", "全服无任何系统商店！开服无玩家皇帝且某货尚无商站挂牌时仅列临时摄政参考价；一旦有玩家商柜挂牌即转为实盘浮动，且首任玩家登基为帝后临时参考价从数据库永久删除！支持 23 类物资跨邦长单与商业禁运。", "查 23 类实盘浮动行情", "prices"))),
+        new Branch("地域兵种维持、要塞ZOC与百人会战", List.of(
+            new Card("地域产物决定差异化军事力量", "有马方有骑 · 有钢方有重步", "【重装骑枪骑士】唯旱塬/河谷产马区可自然维持，山地林区海泽须建成【战马马厩】并储备/进口干草与披甲鞍辔方可成军（失养骑兵战力 -40%）；【国土佣仆/攻城工兵】仰赖山地精钢或【精炼钢坊】；【绞盘重弩手】仰赖河谷亚麻或【织造染坊】；【长矛方阵】获林区栋梁硬木加成。", "连队军团与兵种维持", "retinue"),
+            new Card("边堡要塞控制区 (ZOC) 与粮道", "平时建设直通战时防务", "铁栅门(+35)、海贝灰浆石墙(+36)、密封粮窖耐围(+45)、兵营管署(+25)与军道(+10)汇总为城防分，满 40 分即激活 3×3【要塞控制区 ZOC】防敌绕后偷家。远征军须建存粮【战地车营 Wagenburg】或连铺装军道，断粮孤军战力 -35% 且无法夺地。", "领土战役与要塞防务", "war"),
+            new Card("20 TPS 百人空间哈希军阵", "四卒连队与庄园民兵动员", "采用 4×4 空间哈希网格与零 SQL 内存军阵支撑 150–400+ 实体同屏会战。支持一键整编带旗手的四卒【连队 Fähnlein】，吹号切换横阵枪墙/楔形冲锋/散兵齐射/集火攻门，战时按人口、兵营与粮窖敲钟总动员【庄园民兵 Landsturm】。", "连队军团与民兵动员", "retinue"))),
+        new Branch("三层嵌套地图与非琐碎领政枢密院", List.of(
+            new Card("三层嵌套式封建疆域舆图", "国界▸封邑虚线▸私庄▸ZOC", "手持【帝国疆域图】左键空气一键切换三大图层：1. 封建嵌套层（2px 宗主实线国界 + 1px 次级封邑虚线内界 + 绿色私庄院框 + 分级治所徽记）；2. 军略要塞层（3×3 要塞ZOC光环 + 占领区斜纹 + 战地车营准星 + 铺装军道）；3. 帝国成员商路层。潜行右键空气可作四级缩放并实时播报脚下完整封建嵌套链！", "展开三层嵌套疆域图", "map"),
+            new Card("领政枢密院：深邃而不琐碎", "宏观国策 + 总管自动综理", "在 `/realm govern` 颁定季度国策（垦殖兴农/武备整军/通商惠工/巡法肃贪），开启【枢密总管自动综理】由宫相与大法官按季自动抚平边疆轻微贪腐与战后焦土，君主只需专注每季一宗源自领地实况的【阶层陈情与宪制裁断】。", "领政枢密院", "govern"),
+            new Card("木棍踏勘、敞田村与渐进拓边", "友好立庄与双层法权", "潜行持木棍/木锹点两角免坐标立桩；支持四角界碑敞田村（Hufendorf）或随坡地起伏围院，支持诸侯领开放招垦安家、100 人免空等草创核心领与高等司法罗兰柱有机拓边。", "踏勘与渐进领地化", "territorialize"))),
+        new Branch("七级军盾、宫廷代诉官与帝国生态", List.of(
+            new Card("萨克森明镜七级军盾分封", "帝国采邑法 (Heerschild)", "第一盾皇帝/国王 -> 第二盾主教亲王（金权杖授职） -> 第三盾公爵/边侯/方伯（受满4季强制再分封 Leihezwang 约束） -> 第四盾伯爵 -> 第五盾男爵 -> 第六盾采邑骑士 -> 第七盾自由市与公社。支持再分封（Afterlehen）与家族联手受封（Gesamthand）。", "查阅封建契书", "contract"),
+            new Card("宫廷五官与地方代诉官巡幸", "家人官僚与巡幸 (Königsumritt)", "委任宫相、元帅、尚书、司库、大法官；远疆设代诉官署投射 82% 次级控制度。君主或大法官须定期亲临潜行执剑/权杖轻叩讲台举行【巡幸驻跸礼】，否则代诉官将贪腐坐大乃至世袭采邑化！", "宫廷五官与代诉官署", "office"),
+            new Card("五大宪制生态与现场实体礼仪", "多元帝国等级 (Reichsstände)", "涵盖世俗边侯领、帝国自由市、教会修院领、帝国自由骑士团与林区自由农公社五大生态，配选帝侯《选举敕约》、《帝国禁令》及免面板现场屈膝奉手受封、掷铁护手合法撤誓、营火碰杯欢宴礼仪。", "帝国宪制生态", "ecology")))
+    );
+
+    static void open(RealmService realm, Player p, String[] a) throws SQLException {
+        RealmService.usage(a.length <= 3, "buildings [分支] [建筑]");
+        var body = new ArrayList<io.papermc.paper.registry.data.dialog.body.DialogBody>();
+        var buttons = new ArrayList<ActionButton>();
+        String title = "建筑与制度图谱";
+        if (a.length == 1) {
+            body.add(text("涵盖 6 大柔性多方块工坊与 12 类双用途二级制成品、纯玩家实盘浮动市场、地域差异化兵种维持、三层嵌套封建舆图、领政枢密院及百人空间哈希会战体系。"));
+            for (int i = 0; i < TREE.size(); i++) buttons.add(command(TREE.get(i).name(), "realm buildings " + (i + 1)));
+            buttons.add(command("返回经营簿", "realm journal"));
+        } else {
+            int index = Integer.parseInt(a[1]) - 1;
+            require(index >= 0 && index < TREE.size(), "未知图谱分支");
+            var branch = TREE.get(index);
+            title = branch.name();
+            if (a.length == 2) {
+                for (int i = 0; i < branch.cards.size(); i++) {
+                    var c = branch.cards.get(i);
+                    buttons.add(command(c.name(), "realm buildings " + a[1] + " " + (i + 1)));
                 }
-            }else{
-                int i=Integer.parseInt(a[2])-1;require(i>=0 && i<branch.cards.size(),"未知建筑");
-                var c=branch.cards.get(i);title=c.name();
-                body.add(text(branch.name()+"　›　"+c.name()));body.add(text("权属　"+c.right()));
+            } else {
+                int i = Integer.parseInt(a[2]) - 1;
+                require(i >= 0 && i < branch.cards.size(), "未知图谱条目");
+                var c = branch.cards.get(i);
+                title = c.name();
+                body.add(text(branch.name() + "　›　" + c.name()));
+                body.add(text("制度权属　" + c.right()));
                 body.add(text(c.description()));
-                if(c.cmd().isEmpty())body.add(text("列入首发路线，尚未开放作业。"));
-                else buttons.add(command(c.action(),"realm "+c.cmd()));
-                if(c.cmd().equals("estates")){
-                    var owned=realm.solePersonalManor(p);
-                    if(owned!=null)buttons.add(command("打开我的庄档","realm manor "+owned));
+                if (!c.cmd().isEmpty()) buttons.add(command(c.action(), "realm " + c.cmd()));
+                if (c.cmd().equals("estates")) {
+                    var owned = realm.solePersonalManor(p);
+                    if (owned != null) buttons.add(command("打开我的庄档", "realm manor " + owned));
                 }
-                buttons.add(command("返回"+branch.name(),"realm buildings "+a[1]));
+                buttons.add(command("返回" + branch.name(), "realm buildings " + a[1]));
             }
-            buttons.add(command("图谱总览","realm buildings"));
+            buttons.add(command("图谱总览", "realm buildings"));
         }
-        show(p,title,body,List.of(),buttons,2);
+        show(p, title, body, List.of(), buttons, 2);
     }
 }

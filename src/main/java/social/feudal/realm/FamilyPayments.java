@@ -66,7 +66,7 @@ final class FamilyPayments {
             if(saved==null)book.s.update("INSERT INTO family_purse(bill,manor,x,y,z) VALUES(?,?,?,?,?)",b.key(),home,site.getX(),site.getY(),site.getZ());
             inv.setItem(0,coins.getAmount()==b.due()?null:coins.asQuantity(coins.getAmount()-b.due()));inv.setItem(8,seal(b));
             bin.getPersistentDataContainer().set(stamp,PersistentDataType.BYTE,(byte)1);
-            require(bin.update(false,false),"私柜已改建");realm.world.save(true);
+            require(bin.update(false,false),"私柜已改建");
         }
         book.s.update("UPDATE family_purse SET packed=1 WHERE bill=?",b.key());
         p.sendMessage("请将私柜第九格的原封银运至受款人厅仓第一格。");
@@ -87,7 +87,7 @@ final class FamilyPayments {
             require(dest==null || (dest.isSimilar(silver) && dest.getAmount()+b.due()<=64),"请腾出第九格作为收款格");
             inv.setItem(0,null);inv.setItem(8,silver.asQuantity(b.due()+(dest==null?0:dest.getAmount())));
             bin.getPersistentDataContainer().set(stamp,PersistentDataType.BYTE,(byte)1);
-            require(bin.update(false,false),"仓箱已改建");realm.world.save(true);
+            require(bin.update(false,false),"仓箱已改建");
         }
         s.atomic(()->{s.update("INSERT INTO family_payment VALUES(?,?,?,?)",b.key(),match,home,b.due());
             if(dowry)s.update("UPDATE family_match SET paid=? WHERE id=?",b.due(),match);return null;});

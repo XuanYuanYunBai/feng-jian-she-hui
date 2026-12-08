@@ -66,24 +66,45 @@ final class SettlementRegister {
     void available(String actor,Charters.Bounds b)throws SQLException{
         available(actor,b,"");
     }
+    private boolean canSettleUnderTenure(String actor,String ownerTitle)throws SQLException{
+        if(ownerTitle==null || s.title(ownerTitle).seal().equals(actor))return true;
+        if(s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='colonization_policy'")!=null){
+            if(s.number("SELECT open FROM colonization_policy WHERE title=?",ownerTitle)==1)return true;
+        }
+        if(s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='tenant_permit'")!=null){
+            if(s.number("SELECT count(*) FROM tenant_permit WHERE title=? AND grantee=? AND expires_season>=?",ownerTitle,actor,season())>0)return true;
+        }
+        return false;
+    }
     void available(String actor,Charters.Bounds b,String existing)throws SQLException{
         require(s.number("SELECT count(*) FROM manor WHERE id<>? AND west<=? AND east>=? AND north<=? AND south>=?",existing,b.east(),b.west(),b.south(),b.north())==0,"与已有庄园重叠");
         for(int cx=b.west()>>4;cx<=b.east()>>4;cx++)for(int cz=b.north()>>4;cz<=b.south()>>4;cz++){
-            String owner=s.owner(cx,cz);require(owner==null || s.title(owner).seal().equals(actor),"建庄涉及他领，请先取得土地");
+            String owner=s.owner(cx,cz);
+            require(canSettleUnderTenure(actor,owner),"建庄涉及他领（"+(owner==null?"":s.title(owner).name())+"），请待该邦开放招垦、向领主请领招垦契帖，或前往无主荒野立自主庄");
         }
     }
     // Search cadastral records only. Looking up a site must never generate or load terrain.
     enum Ground { DRY, UNSEEN, UNSUITABLE }
     int[] nearestYard(String actor,int x,int z,double west,double north,double east,double south,
                       java.util.function.BiFunction<Integer,Integer,Ground> ground)throws SQLException{
-        try(var q=s.sql("""
+        boolean hasCol=s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='colonization_policy'")!=null;
+        boolean hasPermit=s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='tenant_permit'")!=null;
+        int curSeason=season();
+        String tenureClause="l.x=(p.x>>4) AND l.z=(p.z>>4) AND t.seal<>?"
+                +(hasCol?" AND NOT EXISTS(SELECT 1 FROM colonization_policy cp WHERE cp.title=l.title AND cp.open=1)":"")
+                +(hasPermit?" AND NOT EXISTS(SELECT 1 FROM tenant_permit tp WHERE tp.title=l.title AND tp.grantee=? AND tp.expires_season>=?)":"");
+        String query="""
             WITH RECURSIVE offsets(n) AS (VALUES(-16) UNION ALL SELECT n+1 FROM offsets WHERE n<16),
             sites AS (SELECT ((?+a.n)*16+8) AS x,((?+b.n)*16+8) AS z FROM offsets a CROSS JOIN offsets b)
             SELECT x,z FROM sites p WHERE x-4>=? AND z-4>=? AND x+5<=? AND z+5<=?
-            AND NOT EXISTS(SELECT 1 FROM land l JOIN title t ON t.id=l.title
-                           WHERE l.x=(p.x>>4) AND l.z=(p.z>>4) AND t.seal<>?)
+            AND NOT EXISTS(SELECT 1 FROM land l JOIN title t ON t.id=l.title WHERE """ + " " + tenureClause+"""
+            )
             AND NOT EXISTS(SELECT 1 FROM manor m WHERE m.west<=p.x+4 AND m.east>=p.x-4 AND m.north<=p.z+4 AND m.south>=p.z-4)
-            ORDER BY (x-?)*(x-?)+(z-?)*(z-?),x,z""",x>>4,z>>4,west,north,east,south,actor,x,x,z,z);
+            ORDER BY (x-?)*(x-?)+(z-?)*(z-?),x,z""";
+        var args=new ArrayList<Object>(List.of(x>>4,z>>4,west,north,east,south,actor));
+        if(hasPermit){args.add(actor);args.add(curSeason);}
+        args.addAll(List.of(x,x,z,z));
+        try(var q=s.sql(query,args.toArray());
             var row=q.executeQuery()){
             int[] unexplored=null;
             while(row.next()){
@@ -274,7 +295,7 @@ final class SettlementRegister {
     }
     void peer(String actor,String country,String decision,String reason)throws SQLException{
         s.atomic(()->{
-            require(s.politics.member(Politics.EMPIRE,country) && s.title(country).rank().equals("地主"),"仅帝国内无爵领邦可请爵");
+            require(s.politics.member(Politics.EMPIRE,country) && Set.of("地主","男爵").contains(s.title(country).rank()),"仅帝国内第五军盾领邦（地主/男爵）可向皇帝请封伯爵");
             Politics.wording(reason,160);
             if(decision.equals("申请")){
                 s.politics.represents(country,actor);

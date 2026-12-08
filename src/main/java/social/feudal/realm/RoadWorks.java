@@ -93,7 +93,7 @@ final class RoadWorks {
     void materials(Player fitter,Point pt,org.bukkit.Material plank)throws SQLException{
         int id=s.number("SELECT id FROM road_work WHERE x=? AND y=? AND z=? AND result IS NULL",pt.x(),pt.y(),pt.z());
         if(id==0)return;
-        fitter.saveData();r.world.save(true);
+        fitter.saveData();
         s.update("INSERT INTO road_work_material VALUES(?,?,?,?,1) ON CONFLICT(work,fitter,plank,season) DO UPDATE SET uses=uses+1",id,fitter.getUniqueId().toString(),plank.name(),r.manors.register.season());
     }
     private void detail(Player p,RoadWorkBook.Order o)throws SQLException{

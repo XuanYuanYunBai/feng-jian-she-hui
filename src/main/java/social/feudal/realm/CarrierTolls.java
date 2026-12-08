@@ -42,7 +42,7 @@ final class CarrierTolls {
         require(add>0,"路费钱袋已满");
         porter.getEquipment().setItemInOffHand(hand.asQuantity(before+add));
         p.getInventory().setItemInMainHand(hand.getAmount()==add?null:hand.asQuantity(hand.getAmount()-add));
-        realm.world.save(true);
+        
         p.sendMessage("已交路费，运输队现携 "+(before+add)+" "+(gold?"金粒":"银币"));
     }
     boolean settle(String bridge,String bill,Team team,Barrel till)throws SQLException{
@@ -67,7 +67,7 @@ final class CarrierTolls {
         if(!ref.equals(data.get(debit,PersistentDataType.STRING))){
             require(purse.isSimilar(coin.stack(1)) && purse.getAmount()>=fee,"等待补足已议定路费");
             porter.getEquipment().setItemInOffHand(purse.getAmount()==fee?null:purse.asQuantity(purse.getAmount()-fee));
-            data.set(debit,PersistentDataType.STRING,ref);realm.world.save(true);
+            data.set(debit,PersistentDataType.STRING,ref);
         }
         if(!ref.equals(till.getPersistentDataContainer().get(credit,PersistentDataType.STRING))){
             var inv=till.getSnapshotInventory();int slot=1;
@@ -78,7 +78,7 @@ final class CarrierTolls {
             require(slot<inv.getSize(),"收费柜已满，请腾出收款位");
             var pile=inv.getItem(slot);inv.setItem(slot,coin.stack(fee+(pile==null?0:pile.getAmount())));
             till.getPersistentDataContainer().set(credit,PersistentDataType.STRING,ref);
-            require(till.update(),"收费柜已改建");realm.world.save(true);
+            require(till.update(),"收费柜已改建");
         }
         s.update("""
             INSERT OR IGNORE INTO passage(bridge,owner,payer,paid,at,currency,bill)

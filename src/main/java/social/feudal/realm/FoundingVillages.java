@@ -113,7 +113,7 @@ final class FoundingVillages {
                 if(!usable(site)){next(title);return;}
                 build(m);
                 chunk.getPersistentDataContainer().set(stamp,PersistentDataType.STRING,id);
-                realm.world.save(true);
+                
             }
             int housing=ManorHousing.capacity(realm.world,m);
             if(housing<100)throw new SQLException("初始民房验收未通过 "+id);

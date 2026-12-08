@@ -50,7 +50,7 @@ final class FamilyCash implements Listener {
             s.update("INSERT OR IGNORE INTO family_cash(id,owner,amount,manor,x,y,z) VALUES(?,?,?,?,?,?,?)",key,person,amount,home,bin.getX(),bin.getY(),bin.getZ());
             inv.setItem(0,coins.getAmount()==amount?null:coins.asQuantity(coins.getAmount()-amount));inv.setItem(8,bag(key,amount));
             bin.getPersistentDataContainer().set(prep,PersistentDataType.BYTE,(byte)1);
-            require(bin.update(false,false),"柜址已变动");realm.world.save(true);
+            require(bin.update(false,false),"柜址已变动");
         }
         s.atomic(()->{s.update("UPDATE family_cash SET packed=1 WHERE id=?",key);
             s.update("INSERT INTO family_asset VALUES('存银',?,?)",key,person);return null;});
@@ -84,7 +84,7 @@ final class FamilyCash implements Listener {
                 meta.displayName(Component.text(book.person(entry.getKey()).name()+" · 应领 "+entry.getValue()+" 银"));item.setItemMeta(meta);
                 inv.setItem(slot++,item);
             }
-            bin.getPersistentDataContainer().set(receipt,PersistentDataType.BYTE,(byte)1);require(bin.update(false,false),"柜址已变动");realm.world.save(true);
+            bin.getPersistentDataContainer().set(receipt,PersistentDataType.BYTE,(byte)1);require(bin.update(false,false),"柜址已变动");
         }
         s.atomic(()->{s.update("UPDATE family_cash SET closed=1 WHERE id=?",key);
             s.update("DELETE FROM family_interest WHERE kind='存银' AND asset=?",key);s.update("DELETE FROM family_asset WHERE kind='存银' AND asset=?",key);return null;});
@@ -126,7 +126,7 @@ final class FamilyCash implements Listener {
             require(dest==null || (dest.isSimilar(coin) && dest.getAmount()+amount<=64),"第九格须能接收全部实银");
             inv.setItem(0,null);inv.setItem(8,coin.asQuantity(amount+(dest==null?0:dest.getAmount())));
             bin.getPersistentDataContainer().set(stamp,PersistentDataType.BYTE,(byte)1);
-            require(bin.update(false,false),"私柜已改建");realm.world.save(true);
+            require(bin.update(false,false),"私柜已改建");
         }
         s.atomic(()->{
             s.update("UPDATE family_cash SET closed=1 WHERE id=?",consumed);

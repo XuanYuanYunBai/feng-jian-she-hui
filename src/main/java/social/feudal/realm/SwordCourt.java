@@ -4,6 +4,7 @@ import java.sql.SQLException;
 import java.util.*;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -28,19 +29,26 @@ final class SwordCourt implements Listener {
         var t=realm.charters.law.acts(a[1],issuer);
         s.update("INSERT OR REPLACE INTO sword_draft VALUES(?,?,?,?,?,?)",issuer,representative(issuer),recipient,
                 representative(recipient),t.id(),String.join("\n",a));
-        show(p,"待行授剑礼",List.of(text("草案尚未生效。双方到"+t.name()+"治所区块 "+t.x()+"，"+t.z()+"，授予人主手持剑右键指定玩家。新拟草案会替换你手中这份。"),
-                text("铁剑十年 · 金剑二十年 · 钻石剑为受封者终身 · 下界合金剑永久。每年四季，仪式保留佩剑。")),List.of(),List.of(command("经营簿","realm journal")),1);
+        boolean church = a.length > 2 && Charters.isEcclesiasticalRank(a[2]);
+        show(p,church ? "待行权杖授职礼（Zepterlehen）" : "待行授剑授旗礼（Fahnenlehen）",
+                List.of(text("草案尚未生效。双方到"+t.name()+"治所区块 "+t.x()+"，"+t.z()+"，授予人主手"
+                        + (church ? "持金权杖（烈焰棒）或佩剑" : "持佩剑") + "右键受封玩家肩部完成册封。"),
+                text("铁剑十年 · 金剑二十年 · 钻石剑/金权杖为受任终身 · 下界合金剑永久。仪式保留信物。")),
+                List.of(),List.of(command("经营簿","realm journal")),1);
     }
     @EventHandler(priority=EventPriority.NORMAL,ignoreCancelled=true) public void touch(PlayerInteractEntityEvent event){
         if(event.getHand()!=EquipmentSlot.HAND || !(event.getRightClicked() instanceof Player recipient))return;
         Player p=event.getPlayer();var material=p.getInventory().getItemInMainHand().getType();
-        if(!material.name().endsWith("_SWORD"))return;
+        if(!material.name().endsWith("_SWORD") && material != Material.BLAZE_ROD)return;
         String actor=p.getUniqueId().toString(),target=recipient.getUniqueId().toString();
         try{
             String args=s.value("SELECT args FROM sword_draft WHERE issuer=?",actor);
             if(args==null)return;
             event.setCancelled(true);realm.inWorld(p);
             var a=args.split("\n",-1);var sword=FiefTerms.Sword.from(material.name());
+            if (material == Material.BLAZE_ROD && a.length > 2 && !Charters.isEcclesiasticalRank(a[2])) {
+                throw new IllegalArgumentException("金权杖（Zepter）专用于册授主教亲王与修院亲王，世俗诸侯请行按剑礼");
+            }
             var parent=s.title(a[1]);
             require(atSeat(p,parent) && atSeat(recipient,parent) && p.getLocation().distanceSquared(recipient.getLocation())<=36,"双方须同在授予人治所，六格以内");
             require(!p.isDead() && !recipient.isDead(),"双方须本人到场");
@@ -52,6 +60,10 @@ final class SwordCourt implements Listener {
                 String id=realm.charters.issue(actor,target,a);
                 realm.council.succession.sync();
                 FiefTerms.issue(s,id,representative(target),sword,realm.families.book.season());
+                if (material == Material.BLAZE_ROD && realm.estates != null) {
+                    String polity = "crown".equals(parent.id()) ? "crown" : s.politics.nation(parent.id());
+                    if (polity != null) realm.estates.adjustSatisfaction(polity, EstatesLedger.Estate.CLERGY, 10);
+                }
                 s.update("DELETE FROM sword_draft WHERE issuer=?",actor);
                 return null;
             });

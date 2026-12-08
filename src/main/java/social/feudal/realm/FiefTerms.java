@@ -6,12 +6,13 @@ import static social.feudal.realm.RealmStore.require;
 final class FiefTerms {
     enum Sword {
         IRON_SWORD("铁剑","十年"), GOLDEN_SWORD("金剑","二十年"),
-        DIAMOND_SWORD("钻石剑","受封者终身"), NETHERITE_SWORD("下界合金剑","永久");
+        DIAMOND_SWORD("钻石剑","受封者终身"), NETHERITE_SWORD("下界合金剑","永久"),
+        BLAZE_ROD("金权杖（Zepter）","教职受任终身");
         final String name,term;
         Sword(String name,String term){this.name=name;this.term=term;}
         static Sword from(String material){
             for(var sword:values())if(sword.name().equals(material))return sword;
-            throw new IllegalArgumentException("仪式须用铁剑、金剑、钻石剑或下界合金剑");
+            throw new IllegalArgumentException("仪式须用铁剑、金剑、钻石剑、下界合金剑或金权杖（烈焰棒）");
         }
     }
     static void schema(RealmStore s)throws SQLException{
@@ -41,7 +42,7 @@ final class FiefTerms {
     static void lifeTrigger(RealmStore s)throws SQLException{
         s.update("""
             CREATE TRIGGER IF NOT EXISTS term_death AFTER UPDATE OF death ON kin WHEN NEW.death IS NOT NULL BEGIN
-            UPDATE fief_term SET state='应还' WHERE recipient=NEW.id AND sword='DIAMOND_SWORD' AND state='在封'; END""");
+            UPDATE fief_term SET state='应还' WHERE recipient=NEW.id AND sword IN ('DIAMOND_SWORD','BLAZE_ROD') AND state='在封'; END""");
     }
     static void issue(RealmStore s,String title,int person,Sword sword,int season)throws SQLException{
         Integer until=switch(sword){case IRON_SWORD->season+40;case GOLDEN_SWORD->season+80;default->null;};
@@ -71,6 +72,11 @@ final class FiefTerms {
                 s.update("UPDATE title SET parent=? WHERE parent=?",lord.id(),id);
                 s.update("UPDATE title SET lawful=?,seal=? WHERE id=?",lord.lawful(),lord.lawful(),id);
                 s.update("UPDATE office SET hereditary=0,petition=0,heir=NULL WHERE id=?",id);
+                if("crown".equals(lord.id()) && Charters.isBannerFiefRank(t.rank())
+                        && s.value("SELECT name FROM sqlite_master WHERE type='table' AND name='withheld_banner_fief'")!=null){
+                    int curSeason=s.number("SELECT v FROM setting WHERE k='season'");
+                    s.update("INSERT INTO withheld_banner_fief(fief_name,rank,reverted_season) VALUES(?,?,?)",t.name(),t.rank(),curSeason);
+                }
             }
             s.update("INSERT INTO instrument(title,period,event) VALUES(?,coalesce((SELECT v FROM setting WHERE k='period'),1),?)",
                     id,handBack?"依期归还采邑，原封契归档":"明确拒绝归还采邑，登记叛乱");
