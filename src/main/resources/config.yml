@@ -1,22 +1,29 @@
-# 单位为区块。每次只处理一个快照。达到预算仍有缺项则停下并保留数据。
+# 开服地质勘测参数（单位：区块，通过 /realm survey start 启动；已适配 0.19.0 区域排他与五级贫富矿脉聚集度）
 initial-radius: 128
 ring-step: 32
 max-radius: 256
 ticks-between-chunks: 2
-# 原型门槛，单位为实际方块数。由独立区块快照统计。
 minimum-blocks:
-  iron: 4096
-  copper: 2048
-  gold: 512
+  iron: 1536
+  copper: 768
+  gold: 256
 
 freight:
   pause-when-empty: true
 
-# 直辖税仓到本领驻地的曼哈顿区块距离，每步所含的区块数。改值从下一税期生效。
+# 15–50 人中型长期政经/RP 服制度参数
 realm:
+  # 税距基准步长（区块）；实际控制度另受铺装道路、驿站马坊与水运航道可达性修正
   chunks-per-tax-step: 1
-
-  # 每个活跃生产季的秒数；无人时暂停。
-  season-seconds: 21600
-  # 公示同时满足现实答辩期和生产季要求。
+  # 单季活跃时长（秒）：259200 秒 = 现实 3 天一季（12 天一年）；无人在线时自动冻结计时
+  season-seconds: 259200
+  # 边界与建领公示期（秒）：86400 秒 = 现实 24 小时
   notice-seconds: 86400
+  # 庄园公用设施默认什一规费上限（百分比，0-25）
+  max-banalite-percent: 25
+  # 守土烽火与关津会战黄金时段（UTC 小时，默认 12:00-14:00 对应北京时间 20:00-22:00）
+  muster-prime-utc-start: 12
+  muster-prime-utc-end: 14
+  # 晚间黄金攻城时间窗（UTC 小时，默认 11:00-16:00 对应北京时间 19:00-24:00；守方有持印领主在线时全天豁免）
+  siege-prime-start-utc: 11
+  siege-prime-end-utc: 16
