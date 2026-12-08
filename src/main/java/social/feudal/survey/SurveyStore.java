@@ -19,7 +19,8 @@ final class SurveyStore implements AutoCloseable {
         try (var statement = db.createStatement()) {
             if (schemaVersion() > 1) throw new SQLException("勘测数据库版本高于插件版本");
             statement.execute("PRAGMA journal_mode=WAL");
-            statement.execute("PRAGMA synchronous=FULL");
+            statement.execute("PRAGMA synchronous=NORMAL");
+            statement.execute("PRAGMA busy_timeout=5000");
             statement.execute("""
                     CREATE TABLE IF NOT EXISTS survey (
                       id INTEGER PRIMARY KEY CHECK(id=1), world TEXT, seed INTEGER, generator TEXT,
@@ -59,7 +60,6 @@ final class SurveyStore implements AutoCloseable {
         return schemaVersion() == 0 ? archiveUnflushedSurvey(savedProgress) : savedProgress;
     }
 
-    // Version 0 has no boundary that proves both region data and its measurements reached disk.
     private Progress archiveUnflushedSurvey(Progress old) throws SQLException {
         Phase phase = old.phase() == Phase.RUNNING ? Phase.RUNNING : Phase.PAUSED;
         Progress recheck = new Progress(old.map(), new Ring(0, rules.initial()), 0, Ores.ZERO, phase);
@@ -96,7 +96,6 @@ final class SurveyStore implements AutoCloseable {
         return p;
     }
 
-    // Caller serializes commands and samples. The cursor lease also rejects duplicate or stale work.
     void change(Progress before, Progress after) throws SQLException {
         try (var st = db.prepareStatement("""
                 UPDATE survey SET inner_radius=?,radius=?,cursor=?,iron=?,copper=?,gold=?,phase=?

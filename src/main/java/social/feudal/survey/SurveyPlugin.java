@@ -1,7 +1,7 @@
 package social.feudal.survey;
 
-import social.feudal.realm.RealmService;
 import social.feudal.freight.FreightService;
+import social.feudal.realm.RealmService;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import org.bukkit.*;
-import org.bukkit.command.*;
+import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 import static social.feudal.survey.Survey.*;
 
@@ -25,12 +25,12 @@ public final class SurveyPlugin extends JavaPlugin {
     private MapIdentity map;
     private Rules rules;
     private int limit;
-    // Accessed on the server thread. Only count coordinates in a flushed batch.
     private Ring savedRing;
     private long savedFrom;
     private long savedUntil;
 
-    @Override public void onEnable() {
+    @Override
+    public void onEnable() {
         try {
             saveDefaultConfig();
             rules = new Rules(getConfig().getInt("initial-radius"), getConfig().getInt("ring-step"),
@@ -51,24 +51,42 @@ public final class SurveyPlugin extends JavaPlugin {
             store = new SurveyStore(getDataFolder().toPath().resolve("survey.sqlite"), rules);
             boolean legacy = store.schemaVersion() == 0;
             progress = store.load(map);
-            if (legacy) getLogger().info("0.1.0 勘测记录已归档，按原中心复核。暂停状态请使用 /survey resume");
+            if (legacy) getLogger().info("0.1.0 勘测记录已归档，按原中心复核。暂停状态请使用 /realm survey resume");
             if (progress != null && progress.ring().outer() > limit)
                 throw new IllegalArgumentException("预算低于已登记半径，请恢复 max-radius");
             new social.feudal.npc.NpcSkins(this);
             var crews = new social.feudal.transport.TransportCrew(this);
             realm = new RealmService(this, world, getDataFolder().toPath().resolve("realm.sqlite"), crews);
-            freight = new FreightService(this, world, getDataFolder().toPath().resolve("freight.sqlite"), crews,realm);
+            freight = new FreightService(this, world, getDataFolder().toPath().resolve("freight.sqlite"), crews, realm);
+            realm.attachSubsystems(this::handleSurveyCommand, freight);
             getServer().getScheduler().runTaskTimer(this, this::tick, 1L, ticks);
         } catch (Exception e) {
-            getLogger().log(Level.SEVERE, "勘测初始化失败", e);
+            getLogger().log(Level.SEVERE, "插件初始化失败", e);
             getServer().getPluginManager().disablePlugin(this);
         }
     }
 
-    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length > 1) return false;
-        String action = args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT);
-        if (!List.of("start", "status", "pause", "resume").contains(action)) return false;
+    public String currentSurveySummary() {
+        Progress job = progress;
+        if (job == null) return "未启动地质预勘（管理员可运行 /realm survey start）";
+        String text = job.report(rules);
+        return failure == null ? text : text + " | 中止：" + failure;
+    }
+
+    public void handleSurveyCommand(CommandSender sender, String[] args) {
+        if (!sender.hasPermission("feudal.realm.admin")) {
+            sender.sendMessage("地质预勘管理需要 feudal.realm.admin 权限");
+            return;
+        }
+        if (args.length > 2) {
+            sender.sendMessage("用法：/realm survey [start|status|pause|resume]");
+            return;
+        }
+        String action = args.length <= 1 ? "status" : args[1].toLowerCase(Locale.ROOT);
+        if (!List.of("start", "status", "pause", "resume").contains(action)) {
+            sender.sendMessage("用法：/realm survey [start|status|pause|resume]");
+            return;
+        }
         worker.execute(() -> {
             String reply;
             try {
@@ -89,16 +107,15 @@ public final class SurveyPlugin extends JavaPlugin {
                     }
                 }
                 if (action.equals("resume")) failure = null;
-                reply = progress == null ? "尚未开始，请使用 /survey start" : progress.report(rules);
-                if (failure != null) reply += " | 勘测已中止：" + failure + "，排除后 /survey resume";
+                reply = progress == null ? "尚未开始，请使用 /realm survey start" : progress.report(rules);
+                if (failure != null) reply += " | 勘测已中止：" + failure + "，排除后 /realm survey resume";
             } catch (Exception e) {
-                reply = "命令失败：" + e.getMessage();
+                reply = "勘测操作失败：" + e.getMessage();
                 getLogger().log(Level.WARNING, "处理勘测命令失败", e);
             }
             String response = reply;
             if (!closing) getServer().getScheduler().runTask(this, () -> sender.sendMessage(response));
         });
-        return true;
     }
 
     private void tick() {
@@ -150,10 +167,8 @@ public final class SurveyPlugin extends JavaPlugin {
                 });
             }, mainThread);
         }
-        // Paper can complete generation before region-file I/O. Flush outside the load callback.
         chain.thenRunAsync(() -> {
             if (closing || progress != job) return;
-            world.save(true);
             savedRing = job.ring();
             savedFrom = job.cursor();
             savedUntil = end;
@@ -194,12 +209,12 @@ public final class SurveyPlugin extends JavaPlugin {
         fetching.set(false);
     }
 
-    @Override public void onDisable() {
+    @Override
+    public void onDisable() {
         closing = true;
         try { if (realm != null) realm.close(); }
         catch (Exception e) { getLogger().log(Level.SEVERE, "关闭政治账本失败", e); }
         if (freight != null) freight.close();
-        // The store closes on its owner thread, after already submitted measurements.
         worker.execute(() -> {
             try { if (store != null) store.close(); }
             catch (Exception e) { getLogger().log(Level.SEVERE, "关闭勘测数据库失败", e); }
